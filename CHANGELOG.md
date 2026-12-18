@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.2 — Unreleased
+## 1.2.2 — 2026-12-18
 
 - Select GitHub Latest for both Xray-core and HevSocks5Tunnel. Reject prereleases, snapshots, invalid metadata and incomplete FreeBSD assets before stopping services.
 - Replace installed preview builds with verified stable binaries, even when version numbers match.
