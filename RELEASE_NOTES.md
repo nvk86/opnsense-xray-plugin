@@ -1,16 +1,13 @@
-# opnsense-xray-plugin 1.2.1
+# opnsense-xray-plugin 1.2.2
 
-Maintenance release focused on more reliable health checks and non-disruptive watchdog behavior.
+## Changes
 
-## What changed
-
-- Added fallback across three independent HTTPS health endpoints via the client's SOCKS5 proxy. Any HTTP 200/206 response with at least 16 KiB received confirms useful proxy connectivity.
-- Restricted watchdog restarts to repeated local runtime failures, rather than remote HTTPS reachability timeouts.
-- Preserved the three-consecutive-failure debounce for native Gateway Health Sync and restored gateway availability after a successful probe.
-- Made manual GUI Test read-only with respect to production health counters, cache, and native gateway state.
-- Prevented concurrent health probes and lock inheritance by OPNsense service processes.
-- Added HTTPS fallback and lock-handling regression tests.
+- Select the GitHub Latest release of both Xray-core and HevSocks5Tunnel. Drafts, prereleases and snapshot tags are excluded.
+- Stop before service interruption if the selected release lacks the required FreeBSD binaries, SHA256 metadata or Xray digest file. No fallback to a different build.
+- Generate REALITY `password` in the running configuration and in GUI validation. Existing saved public keys and VLESS links continue to work.
 
 ## Upgrade
 
-In-place upgrade from **1.2.0** is supported with `sh install.sh`. The installer preserves plugin configuration and restores previously running instances after the upgrade. It also checks current upstream Xray-core and HevSocks5Tunnel releases, may update their binaries, and restarts previously running Xray instances.
+Run `sh install.sh` as root on OPNsense. Direct upgrades from 1.2.0 and 1.2.1 and reinstallation of 1.2.2 preserve saved settings. Clients running before installation restart during the upgrade, briefly interrupting traffic. Stopped clients remain stopped.
+
+The installer replaces preview builds with the designated stable releases even if the displayed version is identical or newer. Check the proposed versions before confirming. After installation, verify the versions, test each client and confirm gateway status. No server changes or key rotation are required.

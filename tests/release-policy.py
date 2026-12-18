@@ -77,7 +77,7 @@ foreach (["raw", "grpc", "xhttp"] as $method) {
     $conf = xray_build_config([
         "tun_iface"=>"tun0", "tun_address"=>"169.254.100.1/32", "mtu"=>1500,
         "socks5_listen"=>"127.0.0.1", "socks5_port"=>10808, "transport"=>$method,
-        "security"=>"reality", "server"=>"192.0.2.1", "port"=>443,
+        "security"=>"reality", "server"=>"198.51.100.1", "port"=>443,
         "uuid"=>"00000000-0000-4000-8000-000000000001", "reality_sni"=>"example.org",
         "reality_public_key"=>str_repeat("A",43), "reality_short_id"=>"ab"
     ]);
