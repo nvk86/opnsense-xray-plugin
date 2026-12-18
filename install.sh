@@ -1,14 +1,13 @@
 #!/bin/sh
-# opnsense-xray-plugin 1.2.1 installer for OPNsense / FreeBSD 15+
+# opnsense-xray-plugin 1.2.2 installer for OPNsense / FreeBSD 15+
 #
 # Xray-core and HevSocks5Tunnel are installed as plugin-owned upstream
 # binaries under /usr/local/libexec/xray. The installer never enables a
 # FreeBSD package repository and never installs/removes the xray-core package.
 #
-# At install/upgrade time the installer resolves the newest non-draft upstream
-# releases from GitHub (including Xray pre-releases), verifies the selected
-# release-asset SHA256 digests published by GitHub, and additionally verifies
-# Xray against the matching upstream .dgst asset.
+# Both components use GitHub Latest. Reject drafts, prereleases and
+# snapshots before stopping any service. Verify GitHub SHA256 digests
+# and check the Xray archive against its matching upstream .dgst.
 #
 # Already-installed current upstream components are verified in place and are
 # not downloaded again.
@@ -19,9 +18,9 @@
 
 set -eu
 
-PLUGIN_VERSION="1.2.1"
-XRAY_RELEASES_API="https://api.github.com/repos/XTLS/Xray-core/releases?per_page=20"
-HEV_RELEASES_API="https://api.github.com/repos/heiher/hev-socks5-tunnel/releases?per_page=20"
+PLUGIN_VERSION="1.2.2"
+XRAY_RELEASES_API="https://api.github.com/repos/XTLS/Xray-core/releases/latest"
+HEV_RELEASES_API="https://api.github.com/repos/heiher/hev-socks5-tunnel/releases/latest"
 
 SCRIPT_DIR=$(CDPATH= cd "$(dirname "$0")" && pwd -P)
 PLUGIN_DIR="$SCRIPT_DIR/plugin"
@@ -97,36 +96,34 @@ release_metadata_line() {
         $file = $argv[1];
         $assetName = $argv[2];
         $dgstName = $argv[3] ?? "";
-        $data = json_decode((string)@file_get_contents($file), true);
-        if (!is_array($data)) exit(2);
-        foreach ($data as $rel) {
-            if (!is_array($rel) || !empty($rel["draft"])) continue;
-            $assets = [];
-            foreach (($rel["assets"] ?? []) as $a) {
-                if (is_array($a) && isset($a["name"])) $assets[(string)$a["name"]] = $a;
-            }
-            if (!isset($assets[$assetName])) continue;
-            if ($dgstName !== "" && !isset($assets[$dgstName])) continue;
-            $a = $assets[$assetName];
-            $d = $dgstName !== "" ? $assets[$dgstName] : null;
-            $digest = strtolower(preg_replace("~^sha256:~i", "", (string)($a["digest"] ?? "")));
-            $ddigest = $d ? strtolower(preg_replace("~^sha256:~i", "", (string)($d["digest"] ?? ""))) : "";
-            $tag = (string)($rel["tag_name"] ?? "");
-            $version = preg_replace("~^v~", "", $tag);
-            $url = (string)($a["browser_download_url"] ?? "");
-            $durl = $d ? (string)($d["browser_download_url"] ?? "") : "";
-            $channel = !empty($rel["prerelease"]) ? "prerelease" : "stable";
-            if ($version === "" || $url === "" || !preg_match("~^[0-9a-f]{64}$~", $digest)) exit(3);
-            if ($dgstName !== "" && ($durl === "" || !preg_match("~^[0-9a-f]{64}$~", $ddigest))) exit(4);
-            echo $version, "|", $digest, "|", $url, "|", $ddigest, "|", $durl, "|", $channel, PHP_EOL;
-            exit(0);
+        $rel = json_decode((string)@file_get_contents($file), true);
+        if (!is_array($rel) || ($rel["draft"] ?? null) !== false ||
+            ($rel["prerelease"] ?? null) !== false ||
+            !is_array($rel["assets"] ?? null)) exit(2);
+        $tag = $rel["tag_name"] ?? null;
+        if (!is_string($tag) || !preg_match("~^v?([0-9]+[.][0-9]+[.][0-9]+)$~D", $tag, $match)) exit(3);
+        $version = $match[1];
+        $assets = [];
+        foreach ($rel["assets"] as $a) {
+            if (!is_array($a) || !is_string($a["name"] ?? null)) continue;
+            $name = $a["name"];
+            if ($name === "" || ($name !== $assetName && $name !== $dgstName)) continue;
+            if (isset($assets[$name]) || ($a["state"] ?? null) !== "uploaded") exit(4);
+            $digest = $a["digest"] ?? null;
+            if (!is_string($digest) || !preg_match("~^sha256:([a-f0-9]{64})$~iD", $digest, $hash)) exit(5);
+            $url = "https://github.com/" . $argv[4] . "/releases/download/" . $tag . "/" . $name;
+            if (($a["browser_download_url"] ?? null) !== $url) exit(6);
+            $assets[$name] = [strtolower($hash[1]), $url];
         }
-        exit(5);
-    ' "$_json" "$_asset" "$_dgst"
+        if (!isset($assets[$assetName]) || ($dgstName !== "" && !isset($assets[$dgstName]))) exit(7);
+        [$digest, $url] = $assets[$assetName];
+        [$ddigest, $durl] = $assets[$dgstName] ?? ["", ""];
+        echo $version, "|", $digest, "|", $url, "|", $ddigest, "|", $durl, "|stable", PHP_EOL;
+    ' "$_json" "$_asset" "$_dgst" "$4"
 }
 
 resolve_upstream_releases() {
-    echo "==> Resolving latest upstream releases..."
+    echo "==> Resolving GitHub Latest stable releases..."
     _meta="$STATE_DIR/release-metadata"
     mkdir -p "$_meta"
     _xjson="$_meta/xray.json"
@@ -137,14 +134,14 @@ resolve_upstream_releases() {
     [ -s "$_xjson" ] || die "Xray GitHub release metadata is empty."
     [ -s "$_hjson" ] || die "HEV GitHub release metadata is empty."
 
-    _xline=$(release_metadata_line "$_xjson" "$XRAY_ARCHIVE" "$XRAY_ARCHIVE_DGST") \
-        || die "Could not resolve a current Xray release containing $XRAY_ARCHIVE and $XRAY_ARCHIVE_DGST."
+    _xline=$(release_metadata_line "$_xjson" "$XRAY_ARCHIVE" "$XRAY_ARCHIVE_DGST" XTLS/Xray-core) \
+        || die "Invalid GitHub Latest metadata or missing Xray assets: $XRAY_ARCHIVE and $XRAY_ARCHIVE_DGST."
     IFS='|' read -r XRAY_VERSION XRAY_ARCHIVE_SHA256 XRAY_URL XRAY_DGST_SHA256 XRAY_DGST_URL XRAY_CHANNEL <<EOF
 $_xline
 EOF
 
-    _hline=$(release_metadata_line "$_hjson" "$HEV_ASSET" "") \
-        || die "Could not resolve a current HEV release containing $HEV_ASSET."
+    _hline=$(release_metadata_line "$_hjson" "$HEV_ASSET" "" heiher/hev-socks5-tunnel) \
+        || die "Invalid GitHub Latest metadata or missing HEV asset: $HEV_ASSET."
     IFS='|' read -r HEV_VERSION HEV_SHA256 HEV_URL _unused1 _unused2 HEV_CHANNEL <<EOF
 $_hline
 EOF
@@ -175,6 +172,7 @@ assess_installed_upstream() {
         _geosite_sha=$(metadata_value "$XRAY_UPSTREAM_INFO" geosite_sha256 2>/dev/null || true)
         _line=$("$XRAY_BIN" version 2>/dev/null | head -n 1 || true)
         if [ "$_v" = "$XRAY_VERSION" ] \
+            && [ "$(metadata_value "$XRAY_UPSTREAM_INFO" channel)" = "stable" ] \
             && [ "$_archive_sha" = "$XRAY_ARCHIVE_SHA256" ] \
             && [ "$_dgst_sha" = "$XRAY_DGST_SHA256" ] \
             && printf '%s\n' "$_line" | grep -Fq "Xray $XRAY_VERSION" \
@@ -191,7 +189,8 @@ assess_installed_upstream() {
     if [ -x "$HEV_BIN" ] && [ -r "$HEV_UPSTREAM_INFO" ]; then
         _v=$(metadata_value "$HEV_UPSTREAM_INFO" version 2>/dev/null || true)
         _sha=$(sha256 -q "$HEV_BIN" | tr 'A-F' 'a-f')
-        if [ "$_v" = "$HEV_VERSION" ] && [ "$_sha" = "$HEV_SHA256" ]; then
+        if [ "$_v" = "$HEV_VERSION" ] && [ "$_sha" = "$HEV_SHA256" ] \
+            && [ "$(metadata_value "$HEV_UPSTREAM_INFO" channel)" = "stable" ]; then
             NEED_HEV=0
         fi
     fi
@@ -442,6 +441,11 @@ validate_source_tree() {
         || die "Dead WebSocket model fields must not be packaged."
     ! grep -Fq '<httpupgrade_path ' "$PLUGIN_DIR/mvc/app/models/OPNsense/Xray/Instance.xml" \
         || die "Dead HTTPUpgrade model fields must not be packaged."
+    for _generator in "$PLUGIN_DIR/scripts/Xray/xray-service-control.php" \
+                      "$PLUGIN_DIR/mvc/app/controllers/OPNsense/Xray/Api/InstanceController.php"; do
+        grep -Fq "'password' => \$publicKey" "$_generator" \
+            || die "REALITY password generation is missing: $_generator"
+    done
     grep -Fq "'method' => \$transport" "$PLUGIN_DIR/scripts/Xray/xray-service-control.php" \
         || die "Runtime transport selector generation is missing."
     grep -Fq "'grpcSettings'" "$PLUGIN_DIR/scripts/Xray/xray-service-control.php" \
@@ -1392,9 +1396,10 @@ check_saved_config_compatibility
 CURRENT_VERSION="not installed"
 [ ! -f "$VERSION_FILE" ] || CURRENT_VERSION=$(cat "$VERSION_FILE" 2>/dev/null || echo "unknown")
 if [ "$CURRENT_VERSION" != "not installed" ] && [ "$CURRENT_VERSION" != "$PLUGIN_VERSION" ]; then
-    if ! { [ "$CURRENT_VERSION" = "1.2.0" ] && [ "$PLUGIN_VERSION" = "1.2.1" ]; }; then
-        die "$PLUGIN_VERSION supports in-place upgrade only from 1.2.0."
-    fi
+    case "$CURRENT_VERSION" in
+        1.2.0|1.2.1) ;;
+        *) die "$PLUGIN_VERSION supports in-place upgrades only from 1.2.0 and 1.2.1." ;;
+    esac
 fi
 
 STATE_DIR=$(mktemp -d /tmp/xray-state.XXXXXX) || die "mktemp failed"

@@ -381,7 +381,7 @@ class InstanceController extends ApiMutableModelControllerBase
             'serverName' => $sni,
             'fingerprint' => $fingerprint,
             'show' => false,
-            'publicKey' => $publicKey,
+            'password' => $publicKey,
         ];
         if ($shortId !== '') {
             $reality['shortId'] = $shortId;

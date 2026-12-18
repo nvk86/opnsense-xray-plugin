@@ -22,28 +22,17 @@ HevSocks5Tunnel
 
 ## Contents
 
-- **Overview:** [What's new in 1.2.1](#whats-new-in-121) · [Features](#features) · [Supported platform](#supported-platform)
+- **Overview:** [What's new in 1.2.2](#whats-new-in-122) · [Features](#features) · [Supported platform](#supported-platform)
 - **Installation & upgrades:** [Upstream components](#upstream-components-and-release-policy) · [Installation](#installation) · [Reinstall / upgrades](#reinstall--future-upgrades) · [Uninstall](#uninstall)
 - **Client configuration:** [Client setup](#client-configuration) · [VLESS URI import](#vless-uri-import-scope)
 - **Routing & availability:** [OPNsense policy routing](#opnsense-interface-and-policy-routing) · [Gateway Group example](#gateway-group-example-amneziawg--xray) · [Health & watchdog](#health-monitoring-and-watchdog) · [Gateway Health Sync](#gateway-health-sync)
 - **Monitoring & diagnostics:** [Prometheus metrics](#prometheus-metrics) · [Logs](#logs) · [Runtime paths](#runtime-paths)
 
-## What's new in 1.2.1
+## What's new in 1.2.2
 
-Version **1.2.1** improves health monitoring reliability, prevents unnecessary Xray restarts during temporary network failures, and fixes health-check locking issues.
-
-- **Resilient HTTPS health checks:** Three independent HTTPS endpoints are checked sequentially through the client's SOCKS5 proxy. An HTTP 200/206 response with at least 16 KiB of data from any endpoint confirms proxy connectivity; no single external website is required.
-- **Safer watchdog behavior:** Xray and HevSocks5Tunnel are restarted only after repeated local runtime failures, not because external HTTPS destinations are temporarily unreachable.
-- **Gateway Health Sync:** Native gateway `Force Down` is applied after three consecutive failed health-check cycles and cleared when connectivity recovers.
-- **Read-only manual Test:** Running a connectivity test from the GUI does not change production health counters, cache or native gateway state.
-- **Reliable health-check locking:** Per-client locking prevents concurrent health checks. Close-on-exec prevents lock inheritance by OPNsense services.
-- **Improved validation:** Additional regression tests cover HTTPS fallback behavior, response validation and health-lock inheritance.
-
-A successful SOCKS5 health check confirms HTTPS connectivity through Xray, but does not independently verify the complete PF → TUN → HEV forwarding path.
-
-**Upgrade from 1.2.0:** Run `sh install.sh`. The installer preserves existing plugin configuration and restores previously running instances after the upgrade. It also checks for newer Xray-core and HevSocks5Tunnel releases and may update their binaries. Previously running Xray instances are stopped and restarted during installation, briefly interrupting affected connections.
-
-No changes to VLESS/REALITY transport configuration are required.
+- Both upstream components use GitHub Latest. An installed HEV snapshot is replaced even if it reports the same version as the stable build.
+- The runtime and GUI validation both emit REALITY `password` using the existing public key. Saved settings, URI imports and keys remain unchanged.
+- Upgrade from 1.2.0 or 1.2.1 with `sh install.sh`. Previously running clients briefly stop and restart. A stable release may be older than a previously installed prerelease.
 
 ## Features
 
@@ -72,14 +61,11 @@ No changes to VLESS/REALITY transport configuration are required.
 
 ## Upstream components and release policy
 
-The installer resolves upstream binaries directly from GitHub Releases. It selects the newest non-draft release that contains the required asset.
+The installer requests GitHub's designated Latest release separately for [Xray-core](https://github.com/XTLS/Xray-core/releases/latest) and [HevSocks5Tunnel](https://github.com/heiher/hev-socks5-tunnel/releases/latest). Only published stable releases with a numeric x.y.z tag (optional v prefix) are eligible. The installer never searches older releases or falls back to snapshots.
 
-- [XTLS/Xray-core](https://github.com/XTLS/Xray-core) — **pre-releases are intentionally eligible**. This is a deliberate project policy, not an accidental release-channel setting.
-- [heiher/hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) — newest non-draft release containing the FreeBSD x86_64 binary.
+A missing FreeBSD asset, missing digest or invalid release response stops installation before clients are stopped. The installer verifies SHA256 for each downloaded asset and compares Xray with the matching upstream `.dgst`. It reuses verified stable installations when the version and hashes match.
 
-Release-asset SHA256 values are taken from GitHub release metadata. Xray is additionally verified against its matching upstream `.dgst` asset. If an installed component already matches the selected upstream version and its recorded hashes, the installer verifies and reuses it instead of downloading it again.
-
-Because Xray pre-releases may change protocol or transport behavior, validate a client and run **Test** before moving production policy-routing traffic to a newly selected upstream Xray build.
+Run `python3 tests/release-policy.py` with PHP 8.3+ CLI on a development machine to test release selection and config generation offline. Python is not needed for installation.
 
 ## Code lineage
 
@@ -103,7 +89,7 @@ After installation refresh the OPNsense GUI and open:
 
 ### Reinstall / future upgrades
 
-Running `install.sh` again on installed **1.2.1** performs a guarded reinstall while preserving configuration and restoring previously running instances. An in-place upgrade from **1.2.0 → 1.2.1** is supported. Other older versions must be upgraded through their supported migration path first.
+Running `install.sh` again on 1.2.2 performs a guarded reinstall. Direct upgrades from 1.2.0 and 1.2.1 preserve the existing configuration. Older installations must first follow their supported migration path. After upgrading, check the installed versions and run **Test** for each client.
 
 ### Uninstall
 
@@ -178,7 +164,7 @@ If you use AmneziaWG on OPNsense, see the companion community project [nvk86/opn
 
 An existing process and TUN do not prove that the remote proxy is usable. The plugin therefore performs an end-to-end health check through each client's loopback SOCKS5 listener and Xray outbound path.
 
-Diagnostics separates local runtime state from proxy connectivity and reports the last health result, latency and consecutive failures. Version 1.2.1 confirms connectivity by streaming at least 16 KiB over HTTPS through SOCKS5 from any of three independent hosts. The three-failure debounce still controls native Gateway Health Sync, but watchdog restarts only for local runtime failures, with a ten-minute cooldown. Manual Test does not modify gateway state or failure counters.
+Diagnostics separates local runtime state from proxy connectivity and reports the last health result, latency and consecutive failures. The health check confirms connectivity by streaming at least 16 KiB over HTTPS through SOCKS5 from any of three independent hosts. The three-failure debounce still controls native Gateway Health Sync, but watchdog restarts only for local runtime failures, with a ten-minute cooldown. Manual Test does not modify gateway state or failure counters.
 
 ## Gateway Health Sync
 
