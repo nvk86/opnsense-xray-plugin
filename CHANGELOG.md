@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.2 — Unreleased
+
+- Select GitHub Latest for both Xray-core and HevSocks5Tunnel. Reject prereleases, snapshots, invalid metadata and incomplete FreeBSD assets before stopping services.
+- Replace installed preview builds with verified stable binaries, even when version numbers match.
+- Emit REALITY `password` for both GUI validation and runtime configs. Preserve the existing key and saved settings.
+- Support upgrades from 1.2.0 and 1.2.1 and reinstallation of 1.2.2.
+- Add offline regression checks for release metadata, upgrade paths and configuration generation.
+
 ## 1.2.1 — 2026-10-24
 
 - Added resilient HTTPS health checks through SOCKS5 with fallback across three independent endpoints, requiring HTTP 200/206 and at least 16 KiB of response data.
